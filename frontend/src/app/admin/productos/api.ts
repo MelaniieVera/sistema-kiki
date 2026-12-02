@@ -1,3 +1,11 @@
+export type AdminAccess = { username: string; can_manage: boolean; can_register: boolean };
+
+export class CatalogError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 export type Option = { id: string; name: string };
 
 export type Variant = {
@@ -21,7 +29,9 @@ export type Product = {
 export async function catalogRequest<T>(path: string, options?: RequestInit): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`/api/kiki/${path}`, { cache: "no-store", ...options });
+    const headers = new Headers(options?.headers);
+    headers.set("X-Kiki-Admin", "1");
+    response = await fetch(`/api/kiki/${path}`, { cache: "no-store", ...options, headers });
   } catch {
     throw new Error("No se pudo conectar al catálogo. Intenta de nuevo.");
   }
@@ -29,6 +39,14 @@ export async function catalogRequest<T>(path: string, options?: RequestInit): Pr
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     const messages: Record<string, string> = {
+      "Authentication required": "Tu sesión terminó. Vuelve a iniciar sesión.",
+      "Invalid credentials": "El usuario o la contraseña son incorrectos.",
+      "Catalog access denied": "Esta cuenta no tiene permiso para esta operación en Santa Rosa.",
+      "Too many login attempts": "Hay demasiados intentos de inicio de sesión. Intenta en un minuto.",
+      "Username already exists": "Ese nombre de usuario ya está registrado.",
+      "Role unavailable in Santa Rosa": "El rol no está disponible en Santa Rosa.",
+      "User registration denied": "Tu cuenta no tiene permiso para registrar usuarios.",
+      "Invalid authentication request": "Revisa los datos y la longitud de la contraseña.",
       "Category not found": "La categoría ya no está disponible.",
       "Preparation area not found": "El área de preparación ya no está disponible.",
       "Product not found": "No se encontró el producto.",
@@ -38,11 +56,14 @@ export async function catalogRequest<T>(path: string, options?: RequestInit): Pr
       "Product code already exists for this business": "Ya existe un producto con ese código.",
     };
     const message = typeof body?.detail === "string" ? messages[body.detail] : undefined;
-    throw new Error(message ?? (response.status === 422
+    if (response.status === 401 && !path.startsWith("auth/")) {
+      window.dispatchEvent(new Event("kiki-session-ended"));
+    }
+    throw new CatalogError(message ?? (response.status === 422
       ? "Revisa los datos del producto y el formato del precio."
-      : "No se pudo completar la operación. Comprueba que la API esté disponible."));
+      : "No se pudo completar la operación. Comprueba que la API esté disponible."), response.status);
   }
-  return response.json();
+  return response.status === 204 ? undefined as T : response.json();
 }
 
 export function messageOf(error: unknown) {

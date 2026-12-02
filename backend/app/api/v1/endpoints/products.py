@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.api.v1.catalog_access import current_catalog_access, require_catalog_write
 from app.database.connection import get_db
 from app.database.models.branch import Branch
 from app.database.models.branch_product_variant import BranchProductVariant
@@ -44,6 +45,7 @@ def _generate_code(name: str, fallback: str) -> str:
     "",
     response_model=Union[ProductRead, CatalogProductRead],
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_catalog_write)],
 )
 def create_product(
     payload: ProductCreate,
@@ -228,7 +230,7 @@ def _read_catalog(db, products):
     return list(catalog.values())
 
 
-@router.get("", response_model=list[CatalogProductRead])
+@router.get("", response_model=list[CatalogProductRead], dependencies=[Depends(current_catalog_access)])
 def list_products(db: Session = Depends(get_db)):
     products = db.execute(_catalog_scope().order_by(Product.name, Product.id)).all()
     return _read_catalog(db, products)
@@ -241,13 +243,13 @@ def _require_product(db, statement):
     return row
 
 
-@router.get("/{product_id}", response_model=CatalogProductRead)
+@router.get("/{product_id}", response_model=CatalogProductRead, dependencies=[Depends(current_catalog_access)])
 def get_product(product_id: UUID, db: Session = Depends(get_db)):
     row = _require_product(db, _catalog_scope().where(Product.id == product_id))
     return _read_catalog(db, [row])[0]
 
 
-@router.patch("/{product_id}", response_model=CatalogProductRead)
+@router.patch("/{product_id}", response_model=CatalogProductRead, dependencies=[Depends(require_catalog_write)])
 def update_product(product_id: UUID, payload: ProductPatch, db: Session = Depends(get_db)):
     with db.begin():
         row = _require_product(

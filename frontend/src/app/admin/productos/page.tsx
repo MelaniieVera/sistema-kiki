@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { catalogRequest, dollars, messageOf, type Option, type Product } from "./api";
+import { AdminSession } from "./admin-session";
 import { ProductForm } from "./product-form";
 import styles from "./products.module.css";
 
@@ -14,7 +16,7 @@ function ProductDetail({ id, categories, areas, edit }: {
   id: string;
   categories: Option[];
   areas: Option[];
-  edit: (product: Product) => void;
+  edit?: (product: Product) => void;
 }) {
   const [product, setProduct] = useState<Product>();
   const [error, setError] = useState("");
@@ -37,7 +39,7 @@ function ProductDetail({ id, categories, areas, edit }: {
   return <section className={styles.card}>
     <div className={styles.heading}>
       <div><p className={styles.muted}>{categories.find(({ id }) => id === product.category_id)?.name ?? "Categoría inactiva"}</p><h2>{product.name}</h2></div>
-      <button onClick={() => edit(product)}>Editar producto</button>
+      {edit && <button onClick={() => edit(product)}>Editar producto</button>}
     </div>
     <p className={styles.muted}>{product.code} · {product.is_active ? "Activo" : "Inactivo"}</p>
     {product.description && <p className={styles.description}>{product.description}</p>}
@@ -53,6 +55,17 @@ function ProductDetail({ id, categories, areas, edit }: {
 }
 
 export default function ProductsPage() {
+  return <AdminSession>{(access, logout) => (
+    <Catalog canManage={access.can_manage} canRegister={access.can_register} username={access.username} logout={logout} />
+  )}</AdminSession>;
+}
+
+function Catalog({ canManage, canRegister, username, logout }: {
+  canManage: boolean;
+  canRegister: boolean;
+  username: string;
+  logout: () => void;
+}) {
   const [view, setView] = useState<View>({ kind: "list" });
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Option[]>([]);
@@ -105,12 +118,15 @@ export default function ProductsPage() {
       <strong className={styles.brand}>Kiki Sushi</strong>
       <span className={styles.location}>Santa Rosa · Administración</span>
       <nav aria-label="Administración"><button onClick={showList}>Catálogo de productos</button></nav>
+      <p>{username}</p>
+      {canRegister && <p><Link href="/admin/usuarios">Registrar usuario</Link></p>}
+      <button onClick={logout}>Cerrar sesión</button>
     </aside>
     <main className={styles.main}>
       <div className={styles.heading}>
         <h1>Productos</h1>
         {view.kind === "list"
-          ? <button className={styles.primary} disabled={loading || !!error} onClick={() => {
+          ? canManage && <button className={styles.primary} disabled={loading || !!error} onClick={() => {
             setNotice("");
             setView({ kind: "create" });
           }}>Nuevo producto</button>
@@ -142,7 +158,7 @@ export default function ProductsPage() {
           </section>
       )}
       {view.kind === "detail" && <ProductDetail key={view.id} id={view.id} categories={categories} areas={areas}
-        edit={(product) => { setNotice(""); setView({ kind: "edit", product }); }} />}
+        edit={canManage ? (product) => { setNotice(""); setView({ kind: "edit", product }); } : undefined} />}
       {view.kind === "create" && <ProductForm categories={categories} areas={areas} onCancel={showList} onSaved={save} />}
       {view.kind === "edit" && <ProductForm product={view.product} categories={categories} areas={areas}
         onCancel={() => setView({ kind: "detail", id: view.product.id })} onSaved={save} />}

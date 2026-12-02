@@ -29,6 +29,9 @@ VALUES
     ('role.view', 'Ver roles', 'Consultar roles y permisos'),
     ('role.manage', 'Administrar roles', 'Crear roles y asignar permisos'),
 
+    ('catalog.view', 'Ver catálogo', 'Consultar productos, categorías y áreas'),
+    ('catalog.manage', 'Administrar catálogo', 'Crear y editar productos y presentaciones'),
+
     ('order.view', 'Ver pedidos', 'Consultar pedidos'),
     ('order.create', 'Crear pedidos', 'Crear y confirmar pedidos'),
     ('order.cancel', 'Cancelar productos o pedidos', 'Cancelar operaciones confirmadas'),
