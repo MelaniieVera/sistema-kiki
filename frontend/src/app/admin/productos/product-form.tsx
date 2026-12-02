@@ -4,7 +4,8 @@ import { useState, type FormEvent } from "react";
 import { catalogRequest, messageOf, type Option, type Product, type Variant } from "./api";
 import styles from "./products.module.css";
 
-export function ProductForm({ product, categories, areas, onCancel, onSaved }: {
+export function ProductForm({ branchId, product, categories, areas, onCancel, onSaved }: {
+  branchId: string;
   product?: Product;
   categories: Option[];
   areas: Option[];
@@ -65,7 +66,7 @@ export function ProductForm({ product, categories, areas, onCancel, onSaved }: {
     try {
       const saved = await catalogRequest<{ id: string }>(product ? `products/${product.id}` : "products", {
         method: product ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Kiki-Branch": branchId },
         body: JSON.stringify(body),
       });
       onSaved(saved.id);
@@ -93,7 +94,7 @@ export function ProductForm({ product, categories, areas, onCancel, onSaved }: {
         <label className={styles.check}><input name="active" type="checkbox" defaultChecked={product?.is_active ?? true} /> Producto activo</label>
       </fieldset>
       <section aria-labelledby="presentation-title">
-        <h3 id="presentation-title">Presentaciones en Santa Rosa</h3>
+        <h3 id="presentation-title">Presentaciones de la sucursal</h3>
         {presentations.map(({ key, variant }, index) => (
           <fieldset key={key} disabled={saving} className={styles.fields}>
             <legend>{variant?.name ?? `Presentación ${index + 1}`}</legend>

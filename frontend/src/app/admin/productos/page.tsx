@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { catalogRequest, dollars, messageOf, type Option, type Product } from "./api";
+import { catalogRequest, dollars, messageOf, type AdminAccess, type GroupDirectory, type Option, type Product } from "./api";
 import { AdminSession } from "./admin-session";
 import { ProductForm } from "./product-form";
 import styles from "./products.module.css";
@@ -12,8 +12,9 @@ type View =
   | { kind: "detail"; id: string }
   | { kind: "edit"; product: Product };
 
-function ProductDetail({ id, categories, areas, edit }: {
+function ProductDetail({ id, branchId, categories, areas, edit }: {
   id: string;
+  branchId: string;
   categories: Option[];
   areas: Option[];
   edit?: (product: Product) => void;
@@ -24,11 +25,11 @@ function ProductDetail({ id, categories, areas, edit }: {
 
   useEffect(() => {
     const controller = new AbortController();
-    catalogRequest<Product>(`products/${id}`, { signal: controller.signal })
+    catalogRequest<Product>(`products/${id}`, { signal: controller.signal, headers: { "X-Kiki-Branch": branchId } })
       .then(setProduct)
       .catch((failure) => { if (!controller.signal.aborted) setError(messageOf(failure)); });
     return () => controller.abort();
-  }, [id, attempt]);
+  }, [id, branchId, attempt]);
 
   if (error) return <div className={styles.card}>
     <p role="alert" className={styles.error}>{error}</p>
@@ -43,7 +44,7 @@ function ProductDetail({ id, categories, areas, edit }: {
     </div>
     <p className={styles.muted}>{product.code} · {product.is_active ? "Activo" : "Inactivo"}</p>
     {product.description && <p className={styles.description}>{product.description}</p>}
-    <h3>Presentaciones en Santa Rosa</h3>
+    <h3>Presentaciones de la sucursal</h3>
     {product.variants.length === 0 && <p className={styles.muted}>Sin presentaciones asignadas a esta sucursal.</p>}
     {product.variants.map((variant) => <div className={styles.variant} key={variant.id}>
       <div><strong>{variant.name}</strong><div className={styles.muted}>
@@ -56,16 +57,58 @@ function ProductDetail({ id, categories, areas, edit }: {
 
 export default function ProductsPage() {
   return <AdminSession>{(access, logout) => (
-    <Catalog canManage={access.can_manage} canRegister={access.can_register} username={access.username} logout={logout} />
+    <BranchCatalog access={access} logout={logout} />
   )}</AdminSession>;
 }
 
-function Catalog({ canManage, canRegister, username, logout }: {
-  canManage: boolean;
-  canRegister: boolean;
-  username: string;
+function BranchCatalog({ access, logout }: { access: AdminAccess; logout: () => void }) {
+  const [directory, setDirectory] = useState<GroupDirectory>();
+  const [selection, setSelection] = useState(access.branch_id ?? "");
+  const [failure, setFailure] = useState("");
+
+  useEffect(() => {
+    if (!access.is_group_admin) return;
+    const controller = new AbortController();
+    catalogRequest<GroupDirectory>("group/branches", { signal: controller.signal })
+      .then(setDirectory)
+      .catch((error) => { if (!controller.signal.aborted) setFailure(messageOf(error)); });
+    return () => controller.abort();
+  }, [access.is_group_admin]);
+
+  if (!access.is_group_admin && access.branch_id) {
+    return <Catalog branchId={access.branch_id} location={access.branch_name ?? "Sucursal"}
+      access={access} logout={logout} />;
+  }
+
+  const selected = directory?.branches.find(({ id }) => id === selection) ?? directory?.branches[0];
+  const label = (branch: GroupDirectory["branches"][number]) =>
+    `${directory?.businesses.find(({ id }) => id === branch.business_id)?.name ?? ""} · ${branch.name}`;
+  const controls = <>
+    <p><Link href="/admin/sucursales">Administrar sucursales</Link></p>
+    {directory && directory.branches.length > 0 &&
+      <label>Sucursal <select value={selected?.id} onChange={(event) => setSelection(event.target.value)}>
+        {directory.branches.map((branch) => <option key={branch.id} value={branch.id}>{label(branch)}</option>)}
+      </select></label>}
+    {failure && <p role="alert">{failure}</p>}
+  </>;
+  if (!selected) return <main className={styles.main}>
+    <h1>Administración de Grupo Kiki</h1>{controls}
+    <p><Link href="/admin/usuarios">Registrar usuario</Link></p>
+    <button onClick={logout}>Cerrar sesión</button>
+  </main>;
+
+  return <Catalog key={selected.id} branchId={selected.id} location={label(selected)}
+    access={access} logout={logout} controls={controls} />;
+}
+
+function Catalog({ branchId, location, access, logout, controls }: {
+  branchId: string;
+  location: string;
+  access: AdminAccess;
   logout: () => void;
+  controls?: React.ReactNode;
 }) {
+  const { can_manage: canManage, can_register: canRegister, username } = access;
   const [view, setView] = useState<View>({ kind: "list" });
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Option[]>([]);
@@ -79,7 +122,7 @@ function Catalog({ canManage, canRegister, username, logout }: {
   useEffect(() => {
     if (view.kind !== "list") return;
     const controller = new AbortController();
-    const options = { signal: controller.signal };
+    const options = { signal: controller.signal, headers: { "X-Kiki-Branch": branchId } };
     Promise.all([
       catalogRequest<Product[]>("products", options),
       catalogRequest<Option[]>("categories", options),
@@ -94,7 +137,7 @@ function Catalog({ canManage, canRegister, username, logout }: {
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [view.kind, attempt]);
+  }, [view.kind, attempt, branchId]);
 
   function showList() {
     if (view.kind === "list") return;
@@ -115,10 +158,11 @@ function Catalog({ canManage, canRegister, username, logout }: {
 
   return <div className={styles.shell}>
     <aside className={styles.sidebar}>
-      <strong className={styles.brand}>Kiki Sushi</strong>
-      <span className={styles.location}>Santa Rosa · Administración</span>
+      <strong className={styles.brand}>Grupo Kiki</strong>
+      <span className={styles.location}>{location} · Administración</span>
       <nav aria-label="Administración"><button onClick={showList}>Catálogo de productos</button></nav>
       <p>{username}</p>
+      {controls}
       {canRegister && <p><Link href="/admin/usuarios">Registrar usuario</Link></p>}
       <button onClick={logout}>Cerrar sesión</button>
     </aside>
@@ -157,10 +201,10 @@ function Catalog({ canManage, canRegister, username, logout }: {
               </table></div>}
           </section>
       )}
-      {view.kind === "detail" && <ProductDetail key={view.id} id={view.id} categories={categories} areas={areas}
+      {view.kind === "detail" && <ProductDetail key={view.id} id={view.id} branchId={branchId} categories={categories} areas={areas}
         edit={canManage ? (product) => { setNotice(""); setView({ kind: "edit", product }); } : undefined} />}
-      {view.kind === "create" && <ProductForm categories={categories} areas={areas} onCancel={showList} onSaved={save} />}
-      {view.kind === "edit" && <ProductForm product={view.product} categories={categories} areas={areas}
+      {view.kind === "create" && <ProductForm branchId={branchId} categories={categories} areas={areas} onCancel={showList} onSaved={save} />}
+      {view.kind === "edit" && <ProductForm branchId={branchId} product={view.product} categories={categories} areas={areas}
         onCancel={() => setView({ kind: "detail", id: view.product.id })} onSaved={save} />}
     </main>
   </div>;

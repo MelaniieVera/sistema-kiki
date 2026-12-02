@@ -12,9 +12,7 @@ from app.api.v1.catalog_access import current_catalog_access, require_catalog_wr
 from app.database.connection import get_db
 from app.database.models.branch import Branch
 from app.database.models.branch_product_variant import BranchProductVariant
-from app.database.models.business import Business
 from app.database.models.category import Category
-from app.database.models.organization import Organization
 from app.database.models.preparation_area import PreparationArea
 from app.database.models.product import Product
 from app.database.models.product_variant import ProductVariant
@@ -45,21 +43,19 @@ def _generate_code(name: str, fallback: str) -> str:
     "",
     response_model=Union[ProductRead, CatalogProductRead],
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require_catalog_write)],
 )
 def create_product(
     payload: ProductCreate,
+    branch: Branch = Depends(require_catalog_write),
     db: Session = Depends(get_db),
 ) -> Union[ProductRead, CatalogProductRead]:
     with db.begin():
         category_statement = (
             select(Category)
-            .join(Business, Category.business_id == Business.id)
-            .join(Organization, Category.organization_id == Organization.id)
             .where(
                 Category.id == payload.category_id,
-                Organization.code == "grupo_kiki",
-                Business.code == "kiki_sushi",
+                Category.organization_id == branch.organization_id,
+                Category.business_id == branch.business_id,
                 Category.is_active.is_(True),
             )
         )
@@ -70,14 +66,6 @@ def create_product(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Category not found",
             )
-
-        branch = db.scalar(select(Branch).where(
-            Branch.organization_id == category.organization_id,
-            Branch.business_id == category.business_id,
-            Branch.code == "santa_rosa",
-        ))
-        if branch is None:
-            raise HTTPException(status_code=404, detail="Branch not found")
 
         product_code = _generate_code(payload.name, "producto")
         product_statement = (
@@ -171,18 +159,11 @@ def _create_variant(db: Session, product: Product, branch: Branch, payload: Prod
     return variant, branch_variant
 
 
-def _catalog_scope():
-    return (
-        select(Product, Branch)
-        .join(Business, Product.business_id == Business.id)
-        .join(Organization, Product.organization_id == Organization.id)
-        .join(Branch, Branch.business_id == Business.id)
-        .where(
-            Organization.code == "grupo_kiki",
-            Business.code == "kiki_sushi",
-            Branch.code == "santa_rosa",
-        )
-    )
+def _catalog_scope(branch: Branch):
+    return select(Product, Branch).join(
+        Branch, (Branch.business_id == Product.business_id)
+        & (Branch.organization_id == Product.organization_id),
+    ).where(Branch.id == branch.id)
 
 
 def _catalog_variants():
@@ -230,9 +211,9 @@ def _read_catalog(db, products):
     return list(catalog.values())
 
 
-@router.get("", response_model=list[CatalogProductRead], dependencies=[Depends(current_catalog_access)])
-def list_products(db: Session = Depends(get_db)):
-    products = db.execute(_catalog_scope().order_by(Product.name, Product.id)).all()
+@router.get("", response_model=list[CatalogProductRead])
+def list_products(access: dict = Depends(current_catalog_access), db: Session = Depends(get_db)):
+    products = db.execute(_catalog_scope(access["branch"]).order_by(Product.name, Product.id)).all()
     return _read_catalog(db, products)
 
 
@@ -243,17 +224,20 @@ def _require_product(db, statement):
     return row
 
 
-@router.get("/{product_id}", response_model=CatalogProductRead, dependencies=[Depends(current_catalog_access)])
-def get_product(product_id: UUID, db: Session = Depends(get_db)):
-    row = _require_product(db, _catalog_scope().where(Product.id == product_id))
+@router.get("/{product_id}", response_model=CatalogProductRead)
+def get_product(product_id: UUID, access: dict = Depends(current_catalog_access), db: Session = Depends(get_db)):
+    row = _require_product(db, _catalog_scope(access["branch"]).where(Product.id == product_id))
     return _read_catalog(db, [row])[0]
 
 
-@router.patch("/{product_id}", response_model=CatalogProductRead, dependencies=[Depends(require_catalog_write)])
-def update_product(product_id: UUID, payload: ProductPatch, db: Session = Depends(get_db)):
+@router.patch("/{product_id}", response_model=CatalogProductRead)
+def update_product(
+    product_id: UUID, payload: ProductPatch, branch: Branch = Depends(require_catalog_write),
+    db: Session = Depends(get_db),
+):
     with db.begin():
         row = _require_product(
-            db, _catalog_scope().where(Product.id == product_id).with_for_update(of=Product)
+            db, _catalog_scope(branch).where(Product.id == product_id).with_for_update(of=Product)
         )
         product, branch = row
         if payload.category_id is not None and payload.category_id != product.category_id:
