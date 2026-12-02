@@ -208,7 +208,11 @@ def current_catalog_access(
     permissions = catalog_permissions(db, user.id, branch)
     if VIEW not in permissions:
         raise HTTPException(403, "Catalog access denied", headers=NO_STORE)
-    return {"branch": branch, "can_manage": MANAGE in permissions}
+    return {
+        "branch": branch,
+        "can_manage": MANAGE in permissions,
+        "is_group_admin": group_admin(user.id),
+    }
 
 
 def require_catalog_write(
@@ -217,4 +221,10 @@ def require_catalog_write(
 ):
     if not access["can_manage"]:
         raise HTTPException(403, "Catalog access denied", headers=NO_STORE)
+    return access
+
+
+def require_shared_catalog_write(access: dict = Depends(require_catalog_write)):
+    if not access["is_group_admin"]:
+        raise HTTPException(403, "Shared catalog requires group administration", headers=NO_STORE)
     return access["branch"]

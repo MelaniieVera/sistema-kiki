@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.api.v1.catalog_access import current_catalog_access, require_catalog_write
+from app.api.v1.catalog_access import current_catalog_access, require_catalog_write, require_shared_catalog_write
 from app.database.connection import get_db
 from app.database.models.branch import Branch
 from app.database.models.branch_product_variant import BranchProductVariant
@@ -46,7 +46,7 @@ def _generate_code(name: str, fallback: str) -> str:
 )
 def create_product(
     payload: ProductCreate,
-    branch: Branch = Depends(require_catalog_write),
+    branch: Branch = Depends(require_shared_catalog_write),
     db: Session = Depends(get_db),
 ) -> Union[ProductRead, CatalogProductRead]:
     with db.begin():
@@ -232,14 +232,21 @@ def get_product(product_id: UUID, access: dict = Depends(current_catalog_access)
 
 @router.patch("/{product_id}", response_model=CatalogProductRead)
 def update_product(
-    product_id: UUID, payload: ProductPatch, branch: Branch = Depends(require_catalog_write),
+    product_id: UUID, payload: ProductPatch, access: dict = Depends(require_catalog_write),
     db: Session = Depends(get_db),
 ):
     with db.begin():
         row = _require_product(
-            db, _catalog_scope(branch).where(Product.id == product_id).with_for_update(of=Product)
+            db, _catalog_scope(access["branch"]).where(Product.id == product_id).with_for_update(of=Product)
         )
         product, branch = row
+        shared_changes = {
+            field: value for field, value in
+            payload.model_dump(exclude_unset=True, exclude={"variant", "variants"}).items()
+            if getattr(product, field) != value
+        }
+        if shared_changes:
+            require_shared_catalog_write(access)
         if payload.category_id is not None and payload.category_id != product.category_id:
             category = db.scalar(select(Category.id).where(
                 Category.id == payload.category_id,
@@ -250,12 +257,13 @@ def update_product(
             if category is None:
                 raise HTTPException(status_code=404, detail="Category not found")
 
-        for field, value in payload.model_dump(exclude_unset=True, exclude={"variant", "variants"}).items():
+        for field, value in shared_changes.items():
             setattr(product, field, value)
 
         presentations = payload.variants or ([payload.variant] if payload.variant else [])
         for changes in presentations:
             if isinstance(changes, ProductVariantCreate):
+                require_shared_catalog_write(access)
                 _create_variant(db, product, branch, changes)
                 continue
             variant_row = db.execute(
@@ -269,6 +277,8 @@ def update_product(
                 raise HTTPException(status_code=404, detail="Variant not found")
 
             variant, branch_variant = variant_row
+            if changes.name is not None and changes.name != variant.name:
+                require_shared_catalog_write(access)
             if changes.preparation_area_id is not None and (
                 changes.preparation_area_id != branch_variant.preparation_area_id
             ):

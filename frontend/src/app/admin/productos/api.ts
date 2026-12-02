@@ -57,6 +57,7 @@ export async function catalogRequest<T>(path: string, options?: RequestInit): Pr
       "Branch unavailable": "La sucursal seleccionada ya no está disponible.",
       "Role unavailable in branch": "El rol seleccionado ya no está disponible.",
       "Group administration denied": "Esta cuenta no tiene acceso de grupo.",
+      "Shared catalog requires group administration": "Solo la cuenta maestra puede cambiar el catálogo compartido.",
       "Invalid branch": "Selecciona una sucursal válida.",
       "Category not found": "La categoría ya no está disponible.",
       "Preparation area not found": "El área de preparación ya no está disponible.",

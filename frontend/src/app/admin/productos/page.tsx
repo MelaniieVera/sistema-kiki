@@ -170,7 +170,7 @@ function Catalog({ branchId, location, access, logout, controls }: {
       <div className={styles.heading}>
         <h1>Productos</h1>
         {view.kind === "list"
-          ? canManage && <button className={styles.primary} disabled={loading || !!error} onClick={() => {
+          ? access.is_group_admin && <button className={styles.primary} disabled={loading || !!error} onClick={() => {
             setNotice("");
             setView({ kind: "create" });
           }}>Nuevo producto</button>
@@ -203,8 +203,8 @@ function Catalog({ branchId, location, access, logout, controls }: {
       )}
       {view.kind === "detail" && <ProductDetail key={view.id} id={view.id} branchId={branchId} categories={categories} areas={areas}
         edit={canManage ? (product) => { setNotice(""); setView({ kind: "edit", product }); } : undefined} />}
-      {view.kind === "create" && <ProductForm branchId={branchId} categories={categories} areas={areas} onCancel={showList} onSaved={save} />}
-      {view.kind === "edit" && <ProductForm branchId={branchId} product={view.product} categories={categories} areas={areas}
+      {view.kind === "create" && <ProductForm branchId={branchId} canEditShared={access.is_group_admin} categories={categories} areas={areas} onCancel={showList} onSaved={save} />}
+      {view.kind === "edit" && <ProductForm branchId={branchId} canEditShared={access.is_group_admin} product={view.product} categories={categories} areas={areas}
         onCancel={() => setView({ kind: "detail", id: view.product.id })} onSaved={save} />}
     </main>
   </div>;
