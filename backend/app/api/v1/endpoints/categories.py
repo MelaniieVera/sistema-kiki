@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.v1.catalog_access import current_catalog_access
 from app.database.connection import get_db
 from app.database.models.business import Business
 from app.database.models.category import Category
@@ -15,6 +16,7 @@ router = APIRouter()
 @router.get(
     "",
     response_model=List[CategoryRead],
+    dependencies=[Depends(current_catalog_access)],
 )
 def get_categories(
     db: Session = Depends(get_db),

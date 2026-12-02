@@ -45,3 +45,7 @@
   .sidebar button { width: auto; }
   .fields { grid-template-columns: minmax(0, 1fr); }
 }
+
+.login { max-width: 560px; }
+.login .fields { grid-template-columns: 1fr; }
+.login button { border: 1px solid; border-radius: 8px; padding: 8px 13px; min-height: 40px; font-weight: 650; }
