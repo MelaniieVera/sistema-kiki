@@ -7,10 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.api.v1.catalog_access import NO_STORE, hash_password
-from app.database.models.branch import Branch
-from app.database.models.business import Business
-from app.database.models.organization import Organization
+from app.api.v1.catalog_access import NO_STORE, hash_password, resolve_branch
 from app.database.models.role import Role
 from app.database.models.user import User
 from app.database.models.user_branch_role import UserBranchRole
@@ -23,24 +20,19 @@ class NewUser(BaseModel):
     password: SecretStr = Field(min_length=15, max_length=256)
 
 
-def register_user(db: Session, data: NewUser, role_code: str, actor_id: Optional[UUID] = None):
-    assignment = db.execute(
-        select(Branch, Role)
-        .select_from(Branch)
-        .join(Business, (Business.id == Branch.business_id)
-              & (Business.organization_id == Branch.organization_id))
-        .join(Organization, Organization.id == Branch.organization_id)
-        .join(Role, Role.organization_id == Organization.id)
-        .where(
-            Organization.code == "grupo_kiki", Business.code == "kiki_sushi",
-            Branch.code == "santa_rosa", Role.code == role_code,
-            Organization.is_active.is_(True), Business.is_active.is_(True),
-            Branch.is_active.is_(True), Role.is_active.is_(True),
-        )
-    ).one_or_none()
-    if assignment is None:
-        raise HTTPException(409, "Role unavailable in Santa Rosa", headers=NO_STORE)
-    branch, role = assignment
+def register_user(
+    db: Session, data: NewUser, role_code: str,
+    actor_id: Optional[UUID] = None, branch_id: Optional[UUID] = None,
+):
+    branch = resolve_branch(db, branch_id)
+    if branch is None:
+        raise HTTPException(409, "Branch unavailable", headers=NO_STORE)
+    role = db.scalar(select(Role).where(
+        Role.organization_id == branch.organization_id,
+        Role.code == role_code, Role.is_active.is_(True),
+    ))
+    if role is None:
+        raise HTTPException(409, "Role unavailable in branch", headers=NO_STORE)
     username = data.username.lower()
     user_id = db.scalar(
         insert(User).values(

@@ -4,7 +4,9 @@ import { useState, type FormEvent } from "react";
 import { catalogRequest, messageOf, type Option, type Product, type Variant } from "./api";
 import styles from "./products.module.css";
 
-export function ProductForm({ product, categories, areas, onCancel, onSaved }: {
+export function ProductForm({ branchId, canEditShared, product, categories, areas, onCancel, onSaved }: {
+  branchId: string;
+  canEditShared: boolean;
   product?: Product;
   categories: Option[];
   areas: Option[];
@@ -21,8 +23,8 @@ export function ProductForm({ product, categories, areas, onCancel, onSaved }: {
     event.preventDefault();
     if (saving) return;
     const fields = new FormData(event.currentTarget);
-    const name = String(fields.get("name")).trim();
-    if (!name) {
+    const name = String(fields.get("name") ?? "").trim();
+    if (canEditShared && !name) {
       setError("Escribe el nombre del producto.");
       return;
     }
@@ -32,13 +34,13 @@ export function ProductForm({ product, categories, areas, onCancel, onSaved }: {
       category_id: String(fields.get("category")),
       is_active: fields.has("active"),
     };
-    const productChanges = Object.fromEntries(Object.entries(productFields).filter(([key, value]) =>
+    const productChanges = canEditShared ? Object.fromEntries(Object.entries(productFields).filter(([key, value]) =>
       !product || product[key as keyof typeof productFields] !== value,
-    ));
+    )) : {};
     const variants = [];
     for (const [index, { key, variant }] of presentations.entries()) {
       const values = {
-        name: String(fields.get(`${key}-name`) ?? "").trim(),
+        name: canEditShared ? String(fields.get(`${key}-name`) ?? "").trim() : variant?.name ?? "",
         price: String(fields.get(`${key}-price`) ?? "").trim().replace(",", "."),
         preparation_area_id: String(fields.get(`${key}-area`) ?? ""),
         is_available: fields.has(`${key}-available`),
@@ -65,7 +67,7 @@ export function ProductForm({ product, categories, areas, onCancel, onSaved }: {
     try {
       const saved = await catalogRequest<{ id: string }>(product ? `products/${product.id}` : "products", {
         method: product ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-Kiki-Branch": branchId },
         body: JSON.stringify(body),
       });
       onSaved(saved.id);
@@ -79,7 +81,7 @@ export function ProductForm({ product, categories, areas, onCancel, onSaved }: {
     <form onSubmit={submit} className={styles.card}>
       <h2>{product ? "Editar producto" : "Nuevo producto"}</h2>
       {error && <p className={styles.error} role="alert">{error}</p>}
-      <fieldset disabled={saving} className={styles.fields}>
+      {canEditShared && <fieldset disabled={saving} className={styles.fields}>
         <label>Nombre<input name="name" required maxLength={125} defaultValue={product?.name} /></label>
         <label>Categoría
           <select name="category" required defaultValue={product?.category_id ?? ""}>
@@ -91,15 +93,16 @@ export function ProductForm({ product, categories, areas, onCancel, onSaved }: {
         </label>
         <label className={styles.full}>Descripción<textarea name="description" rows={3} maxLength={500} defaultValue={product?.description ?? ""} /></label>
         <label className={styles.check}><input name="active" type="checkbox" defaultChecked={product?.is_active ?? true} /> Producto activo</label>
-      </fieldset>
+      </fieldset>}
+      {!canEditShared && <p>{product?.name}</p>}
       <section aria-labelledby="presentation-title">
-        <h3 id="presentation-title">Presentaciones en Santa Rosa</h3>
+        <h3 id="presentation-title">Presentaciones de la sucursal</h3>
         {presentations.map(({ key, variant }, index) => (
           <fieldset key={key} disabled={saving} className={styles.fields}>
             <legend>{variant?.name ?? `Presentación ${index + 1}`}</legend>
-            <label>Nombre de la presentación
+            {canEditShared && <label>Nombre de la presentación
               <input name={`${key}-name`} required maxLength={125} defaultValue={variant?.name ?? (key === "initial" ? "Estándar" : "")} />
-            </label>
+            </label>}
             <label>Precio (USD)<input name={`${key}-price`} required inputMode="decimal" maxLength={13} defaultValue={variant?.price} /></label>
             <label>Área de preparación
               <select name={`${key}-area`} required={!variant} defaultValue={variant?.preparation_area_id ?? ""}>
@@ -116,10 +119,10 @@ export function ProductForm({ product, categories, areas, onCancel, onSaved }: {
         ))}
       </section>
       <div className={styles.actions}>
-        <button type="button" disabled={saving} onClick={() => {
+        {canEditShared && <button type="button" disabled={saving} onClick={() => {
           const key = crypto.randomUUID();
           setPresentations((items) => [...items, { key }]);
-        }}>Agregar presentación</button>
+        }}>Agregar presentación</button>}
         <button className={styles.primary} disabled={saving}>{saving ? "Guardando…" : "Guardar producto"}</button>
         <button type="button" disabled={saving} onClick={onCancel}>Cancelar</button>
       </div>

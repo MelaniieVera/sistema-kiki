@@ -1,10 +1,15 @@
-export type AdminAccess = { username: string; can_manage: boolean; can_register: boolean };
+export type AdminAccess = { username: string; can_manage: boolean; can_register: boolean; is_group_admin: boolean; branch_id: string | null; branch_name: string | null };
 
 export class CatalogError extends Error {
   constructor(message: string, readonly status: number) {
     super(message);
   }
 }
+
+export type GroupDirectory = {
+  businesses: { id: string; name: string }[];
+  branches: { id: string; name: string; business_id: string }[];
+};
 
 export type Option = { id: string; name: string };
 
@@ -41,12 +46,19 @@ export async function catalogRequest<T>(path: string, options?: RequestInit): Pr
     const messages: Record<string, string> = {
       "Authentication required": "Tu sesión terminó. Vuelve a iniciar sesión.",
       "Invalid credentials": "El usuario o la contraseña son incorrectos.",
-      "Catalog access denied": "Esta cuenta no tiene permiso para esta operación en Santa Rosa.",
+      "Catalog access denied": "Esta cuenta no tiene permiso para esta operación en la sucursal.",
       "Too many login attempts": "Hay demasiados intentos de inicio de sesión. Intenta en un minuto.",
       "Username already exists": "Ese nombre de usuario ya está registrado.",
       "Role unavailable in Santa Rosa": "El rol no está disponible en Santa Rosa.",
       "User registration denied": "Tu cuenta no tiene permiso para registrar usuarios.",
       "Invalid authentication request": "Revisa los datos y la longitud de la contraseña.",
+      "Business unavailable": "El negocio seleccionado ya no está disponible.",
+      "Branch code already exists": "Ese código de sucursal ya está en uso en el negocio.",
+      "Branch unavailable": "La sucursal seleccionada ya no está disponible.",
+      "Role unavailable in branch": "El rol seleccionado ya no está disponible.",
+      "Group administration denied": "Esta cuenta no tiene acceso de grupo.",
+      "Shared catalog requires group administration": "Solo la cuenta maestra puede cambiar el catálogo compartido.",
+      "Invalid branch": "Selecciona una sucursal válida.",
       "Category not found": "La categoría ya no está disponible.",
       "Preparation area not found": "El área de preparación ya no está disponible.",
       "Product not found": "No se encontró el producto.",

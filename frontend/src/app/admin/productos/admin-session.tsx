@@ -76,8 +76,8 @@ export function AdminSession({ children }: {
   </>;
 
   return <main className={`${styles.main} ${styles.login}`}>
-    <h1>Kiki Sushi</h1>
-    <p>Administración · Santa Rosa</p>
+    <h1>Grupo Kiki</h1>
+    <p>Panel administrativo</p>
     <form className={styles.card} onSubmit={login}>
       <h2>Iniciar sesión</h2>
       {error && <p role="alert" className={styles.error}>{error}</p>}

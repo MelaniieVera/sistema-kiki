@@ -1,5 +1,6 @@
 import os
-from typing import Literal
+from typing import Literal, Optional
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -9,8 +10,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.v1.catalog_access import (
-    COOKIE, MANAGE, MANAGE_USERS, NO_STORE, SESSION_SECONDS, VIEW, catalog_permissions,
-    check_login_limit, current_catalog_access, end_session, get_access_db,
+    COOKIE, MANAGE_USERS, NO_STORE, SESSION_SECONDS, admin_session, catalog_permissions,
+    check_login_limit, current_user, end_session, get_access_db, resolve_branch,
     require_admin_header, start_session, verify_password,
 )
 from app.api.v1.user_registration import NewUser, register_user
@@ -53,25 +54,19 @@ def login(
     if not valid or user is None or not user.is_active:
         raise HTTPException(401, "Invalid credentials", headers=NO_STORE)
 
-    permissions = catalog_permissions(db, user.id)
-    if VIEW not in permissions:
-        raise HTTPException(403, "Catalog access denied", headers=NO_STORE)
+    access = admin_session(db, user)
     token = start_session(user.id, request.cookies.get(COOKIE, ""))
     response.set_cookie(
         COOKIE, token, max_age=SESSION_SECONDS, path="/",
         secure=secure_cookie(), httponly=True, samesite="strict",
     )
     response.headers.update(NO_STORE)
-    return {
-        "username": user.username,
-        "can_manage": MANAGE in permissions,
-        "can_register": MANAGE_USERS in permissions,
-    }
+    return access
 
 
 @router.get("/session")
-def session(access: dict = Depends(current_catalog_access)):
-    return {key: access[key] for key in ("username", "can_manage", "can_register")}
+def session(user: User = Depends(current_user), db: Session = Depends(get_access_db)):
+    return admin_session(db, user)
 
 
 @router.post("/logout", status_code=204, dependencies=[Depends(require_admin_header)])
@@ -82,17 +77,19 @@ def logout(request: Request, response: Response):
 
 
 class Registration(NewUser):
+    branch_id: Optional[UUID] = None
     role: Literal["manager", "supervisor", "cashier", "waiter", "kitchen", "bartender", "inventory"]
 
 
 @router.post("/users", status_code=201, dependencies=[Depends(require_admin_header)])
 def create_user(
     data: Registration, response: Response,
-    access: dict = Depends(current_catalog_access),
+    user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    if not access["can_register"]:
-        raise HTTPException(403, "User registration denied", headers=NO_STORE)
     response.headers.update(NO_STORE)
     with db.begin():
-        return register_user(db, data, data.role, access["user_id"])
+        branch = resolve_branch(db, data.branch_id)
+        if MANAGE_USERS not in catalog_permissions(db, user.id, branch):
+            raise HTTPException(403, "User registration denied", headers=NO_STORE)
+        return register_user(db, data, data.role, user.id, branch.id)

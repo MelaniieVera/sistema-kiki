@@ -4,6 +4,7 @@ from app.api.v1.endpoints.categories import router as categories_router
 from app.api.v1.endpoints.preparation_areas import (
     router as preparation_areas_router
 )
+from app.api.v1.endpoints.group import router as group_router
 from app.api.v1.endpoints.products import router as products_router
 
 
@@ -28,3 +29,5 @@ api_router.include_router(
 )
 
 api_router.include_router(auth_router, prefix="/auth", tags=["Admin session"])
+
+api_router.include_router(group_router, prefix="/group", tags=["Group administration"])
